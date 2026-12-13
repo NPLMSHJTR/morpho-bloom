@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>morpho-bloom — Gray–Scott 图灵形态发生与三维生物浮雕实验室</title>
+  <meta name="description" content="Real-time 2D Gray-Scott reaction-diffusion PDE simulator with 3D normal-mapped bio-luminescent rendering, interactive chemical brush, live (F, k) bifurcation phase diagram, and Turing dispersion analyzer." />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-orb" aria-hidden="true"></div>
+      <div>
+        <h1>morpho-bloom</h1>
+        <p class="subtitle">Gray–Scott 图灵形态发生 · 3D 法线浮雕渲染 · 实时 (F, k) 分岔相图</p>
+      </div>
+    </div>
+
+    <div class="telemetry-strip">
+      <div class="tele-pill">
+        <span class="tele-label">PDE 步数</span>
+        <span id="tele-steps" class="tele-val mono">0</span>
+      </div>
+      <div class="tele-pill">
+        <span class="tele-label">活化剂 V 占比</span>
+        <span id="tele-biomass" class="tele-val mono">0.0%</span>
+      </div>
+      <div class="tele-pill tele-regime">
+        <span class="tele-label">动力学相区</span>
+        <span id="tele-regime" class="tele-val">—</span>
+      </div>
+      <div class="tele-pill">
+        <span class="tele-label">主导波数 q²</span>
+        <span id="tele-q2" class="tele-val mono">0.00</span>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <button id="pause-btn" class="btn btn-primary" type="button">⏸ 暂停</button>
+      <button id="reseed-btn" class="btn" type="button">🌱 重新接种</button>
+      <button id="clear-btn" class="btn" type="button">🧪 清空培养皿</button>
+      <button id="snap-btn" class="btn" type="button">📸 导出 PNG</button>
+      <a class="btn btn-ghost" href="https://github.com/NPLMSHJTR/morpho-bloom" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="stage-panel">
+      <div class="dish-frame">
+        <canvas id="dish-canvas" width="672" height="672" aria-label="Gray-Scott 2D 反应扩散培养皿"></canvas>
+        <div id="dish-hint" class="dish-hint">
+          左键拖拽滴加催化剂 V · 右键拖拽擦除 · 点击右侧 (F, k) 相图实时穿越分岔边界
+        </div>
+      </div>
+
+      <div class="preset-strip" id="preset-bar" role="tablist" aria-label="生物形态发生预设"></div>
+
+      <div class="note-card">
+        <div class="note-head">
+          <strong id="note-title">—</strong>
+          <code id="note-formula" class="formula-chip">∂u/∂t = Dᵤ∇²u − uv² + F(1−u)</code>
+        </div>
+        <p id="note-body"></p>
+      </div>
+    </section>
+
+    <aside class="inspector">
+      <section class="panel-card">
+        <div class="panel-header">
+          <h2>(F, k) 分岔相图</h2>
+          <span class="badge">可拖拽探索</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="phase-canvas" width="320" height="205"></canvas>
+        </div>
+        <div class="phase-legend">
+          <span><i class="dot dot-turing"></i>图灵失稳舌</span>
+          <span><i class="dot dot-hopf"></i>霍普夫振荡</span>
+          <span><i class="dot dot-sn"></i>鞍结折叠 k<sub>sn</sub>(F)</span>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-header">
+          <h2>图灵色散曲线 Re λ(q²)</h2>
+          <span id="disp-badge" class="badge mono">max 0.000</span>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="dispersion-canvas" width="320" height="122"></canvas>
+        </div>
+        <div class="mini-stats">
+          <div><span>稳态 u*</span><strong id="st-ustar" class="mono">—</strong></div>
+          <div><span>稳态 v*</span><strong id="st-vstar" class="mono">—</strong></div>
+          <div><span>tr(J)</span><strong id="st-tr" class="mono">—</strong></div>
+          <div><span>det(J)</span><strong id="st-det" class="mono">—</strong></div>
+        </div>
+      </section>
+
+      <section class="panel-card">
+        <div class="panel-header">
+          <h2>化学动力学与三维着色</h2>
+          <label class="toggle-inline">
+            <input id="ctrl-atlas" type="checkbox" />
+            <span>全相图模式</span>
+          </label>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-row">
+            <label for="ctrl-f">供给率 Feed (F)</label>
+            <span id="val-f" class="mono">0.0580</span>
+          </div>
+          <input id="ctrl-f" type="range" min="0.012" max="0.078" step="0.0005" value="0.058" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-row">
+            <label for="ctrl-k">消耗率 Kill (k)</label>
+            <span id="val-k" class="mono">0.0620</span>
+          </div>
+          <input id="ctrl-k" type="range" min="0.044" max="0.069" step="0.0002" value="0.062" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-row">
+            <label for="ctrl-relief">3D 浮雕法线光影</label>
+            <span id="val-relief" class="mono">85%</span>
+          </div>
+          <input id="ctrl-relief" type="range" min="0" max="100" step="1" value="85" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-row">
+            <label for="ctrl-speed">演化速率 (步/帧)</label>
+            <span id="val-speed" class="mono">10</span>
+          </div>
+          <input id="ctrl-speed" type="range" min="1" max="24" step="1" value="10" />
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-row">
+            <label for="ctrl-brush">移液管半径</label>
+            <span id="val-brush" class="mono">6 px</span>
+          </div>
+          <input id="ctrl-brush" type="range" min="2" max="16" step="1" value="6" />
+        </div>
+
+        <div class="brush-mode-row">
+          <button id="mode-seed" class="pill-btn active" type="button">💧 滴加催化剂 V</button>
+          <button id="mode-erase" class="pill-btn" type="button">🧹 注入底物 U 擦除</button>
+        </div>
+
+        <div class="palette-section">
+          <div class="slider-row"><label>科学荧光色谱</label></div>
+          <div id="palette-bar" class="palette-bar"></div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
